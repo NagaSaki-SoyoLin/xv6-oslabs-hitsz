@@ -1,4 +1,5 @@
 *~
+._*
 _*
 *.o
 *.d
@@ -19,3 +20,14 @@ user/usys.S
 myapi.key
 *-handin.tar.gz
 xv6.out*
+ai-*.out*
+__pycache__/
+.vagrant/
+submissions/
+ph
+barrier
+compile_commands.json
+.gdb_history
+.cache/
+commit.patch
+.idea/
