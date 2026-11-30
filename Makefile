@@ -40,11 +40,9 @@ OBJS = \
 OBJS += \
 	$K/vmcopyin.o
 
-ifeq ($(LAB),$(filter $(LAB), pgtbl lock))
 OBJS += \
 	$K/stats.o\
 	$K/sprintf.o
-endif
 
 
 ifeq ($(LAB),net)
