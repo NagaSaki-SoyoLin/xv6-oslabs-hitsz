@@ -108,4 +108,6 @@ struct proc {
   uint64 auditlog_pos;         // 审计日志缓冲区当前写入位置
   uint64 maxchcnt;             // 最大子进程数
   uint64 child_count;          // 当前子进程计数
+  pagetable_t k_pagetable;     // 进程私有的内核页表
+  uint64 kstack_pa;            // 内核栈对应的物理地址
 };

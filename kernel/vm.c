@@ -356,23 +356,14 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 int
 copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
 {
-  uint64 n, va0, pa0;
+  uint64 s;
+  int n;
 
-  while(len > 0){
-    va0 = PGROUNDDOWN(srcva);
-    pa0 = walkaddr(pagetable, va0);
-    if(pa0 == 0)
-      return -1;
-    n = PGSIZE - (srcva - va0);
-    if(n > len)
-      n = len;
-    memmove(dst, (void *)(pa0 + (srcva - va0)), n);
-
-    len -= n;
-    dst += n;
-    srcva = va0 + PGSIZE;
-  }
-  return 0;
+  s = r_sstatus();            // 先保存进入前的 sstatus
+  w_sstatus(s | SSTATUS_SUM); // 打开 SUM, 允许 S 态访问 U=1 的用户页
+  n = copyin_new(pagetable, dst, srcva, len);
+  w_sstatus(s);               // 恢复进入前的值
+  return n;
 }
 
 // Copy a null-terminated string from user to kernel.
@@ -382,38 +373,86 @@ copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
 int
 copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
 {
-  uint64 n, va0, pa0;
-  int got_null = 0;
+  uint64 s;
+  int n;
 
-  while(got_null == 0 && max > 0){
-    va0 = PGROUNDDOWN(srcva);
-    pa0 = walkaddr(pagetable, va0);
-    if(pa0 == 0)
-      return -1;
-    n = PGSIZE - (srcva - va0);
-    if(n > max)
-      n = max;
+  s = r_sstatus();            // 先保存进入前的 sstatus
+  w_sstatus(s | SSTATUS_SUM); // 打开 SUM
+  n = copyinstr_new(pagetable, dst, srcva, max);
+  w_sstatus(s);               // 恢复 sstatus
+  return n;
+}
 
-    char *p = (char *) (pa0 + (srcva - va0));
-    while(n > 0){
-      if(*p == '\0'){
-        *dst = '\0';
-        got_null = 1;
-        break;
-      } else {
-        *dst = *p;
-      }
-      --n;
-      --max;
-      p++;
-      dst++;
+// 递归打印页表, tag 的高位记录深度, 低 39 位记录虚拟地址前缀
+static void
+vmprintwalk(pagetable_t pgtbl, uint64 tag)
+{
+  int depth = tag >> 39;
+  uint64 va_prefix = tag & ((1L << 39) - 1);
+
+  for(int i = 0; i < 512; i++){
+    pte_t pte = pgtbl[i];
+    if((pte & PTE_V) == 0)
+      continue;
+
+    printf("||");
+    for(int j = 0; j < depth; j++)
+      printf("   ||");
+
+    if((pte & (PTE_R | PTE_W | PTE_X)) == 0){
+      uint64 child = PTE2PA(pte);
+      printf("idx: %d: pa: %p, flags: ----\n", i, child);
+      uint64 newprefix = va_prefix | ((uint64)i << PXSHIFT(2 - depth));
+      vmprintwalk((pagetable_t)child, ((uint64)(depth + 1) << 39) | newprefix);
+    } else {
+      uint64 va = va_prefix | ((uint64)i << PXSHIFT(2 - depth));
+      uint64 pa = PTE2PA(pte);
+      char flags[5] = "----";
+      if(pte & PTE_R) flags[0] = 'r';
+      if(pte & PTE_W) flags[1] = 'w';
+      if(pte & PTE_X) flags[2] = 'x';
+      if(pte & PTE_U) flags[3] = 'u';
+      printf("idx: %d: va: %p -> pa: %p, flags: %s\n", i, va, pa, flags);
     }
+  }
+}
 
-    srcva = va0 + PGSIZE;
-  }
-  if(got_null){
+// 打印页表
+void
+vmprint(pagetable_t pgtbl)
+{
+  printf("page table %p\n", pgtbl);
+  vmprintwalk(pgtbl, 0);
+}
+
+// 创建进程私有的内核页表
+pagetable_t
+proc_kvminit(void)
+{
+  pagetable_t proc_k_pagetable = (pagetable_t)kalloc();
+  if(proc_k_pagetable == 0)
     return 0;
-  } else {
-    return -1;
-  }
+  memset(proc_k_pagetable, 0, PGSIZE);
+
+  // 串口寄存器
+  if(mappages(proc_k_pagetable, UART0, PGSIZE, UART0, PTE_R | PTE_W) != 0)
+    panic("proc_kvminit: uart");
+  // virtio 磁盘 MMIO 接口
+  if(mappages(proc_k_pagetable, VIRTIO0, PGSIZE, VIRTIO0, PTE_R | PTE_W) != 0)
+    panic("proc_kvminit: virtio");
+  // PLIC 中断控制器
+  if(mappages(proc_k_pagetable, PLIC, 0x400000, PLIC, PTE_R | PTE_W) != 0)
+    panic("proc_kvminit: plic");
+  // 内核代码段: 只读可执行
+  if(mappages(proc_k_pagetable, KERNBASE, (uint64)etext - KERNBASE, KERNBASE, PTE_R | PTE_X) != 0)
+    panic("proc_kvminit: text");
+  // 内核数据段及所用物理内存: 可读写
+  if(mappages(proc_k_pagetable, (uint64)etext, PHYSTOP - (uint64)etext,
+              (uint64)etext, PTE_R | PTE_W) != 0)
+    panic("proc_kvminit: data");
+  // trampoline
+  if(mappages(proc_k_pagetable, TRAMPOLINE, PGSIZE, (uint64)trampoline, PTE_R | PTE_X) != 0)
+    panic("proc_kvminit: tramp");
+
+  return proc_k_pagetable;
 }

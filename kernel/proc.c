@@ -20,6 +20,7 @@ static void wakeup1(struct proc *chan);
 static void freeproc(struct proc *p);
 
 extern char trampoline[]; // trampoline.S
+extern pagetable_t kernel_pagetable; // vm.c
 
 // initialize the proc table at boot time.
 void
@@ -40,6 +41,7 @@ procinit(void)
       uint64 va = KSTACK((int) (p - proc));
       kvmmap(va, (uint64)pa, PGSIZE, PTE_R | PTE_W);
       p->kstack = va;
+      p->kstack_pa = (uint64)pa;  // 保存内核栈物理地址, 建私有内核页表时要用
   }
   kvminithart();
 }
@@ -132,7 +134,47 @@ found:
   p->maxchcnt = 0;        // 0 表示不限制子进程数量
   p->child_count = 0;     // 子进程计数清零
 
+  // 建立进程私有的内核页表, 并把内核栈映射进去
+  p->k_pagetable = proc_kvminit();
+  if(p->k_pagetable == 0){
+    freeproc(p);
+    release(&p->lock);
+    return 0;
+  }
+  mappages(p->k_pagetable, p->kstack, PGSIZE, p->kstack_pa, PTE_R | PTE_W);
+
   return p;
+}
+
+// 释放私有内核页表前, 先断开指向用户页表的那段引用
+static void
+unsync_pagetable(pagetable_t k_pagetable)
+{
+  if((k_pagetable[0] & PTE_V) == 0)
+    return;
+  pte_t *kl1 = (pte_t *)PTE2PA(k_pagetable[0]);
+  for(int i = 0; i < (PLIC >> 21); i++)
+    kl1[i] = 0;
+}
+
+// 释放私有内核页表本身及其中间页表页, 不释放叶子项指向的物理页
+static void
+freekpgtbl(pagetable_t pagetable)
+{
+  for(int i = 0; i < 512; i++){
+    pte_t pte = pagetable[i];
+    if((pte & PTE_V) == 0)
+      continue;
+    if((pte & (PTE_R | PTE_W | PTE_X)) == 0){
+      uint64 child = PTE2PA(pte);
+      freekpgtbl((pagetable_t)child);
+      pagetable[i] = 0;
+    } else {
+      // 只清 PTE, 不释放叶子项指向的物理页
+      pagetable[i] = 0;
+    }
+  }
+  kfree((void *)pagetable);
 }
 
 // free a proc structure and the data hanging from it,
@@ -144,6 +186,9 @@ freeproc(struct proc *p)
   if(p->trapframe)
     kfree((void*)p->trapframe);
   p->trapframe = 0;
+  // 释放私有内核页表前, 先断开指向用户页表的那段引用
+  if(p->k_pagetable)
+    unsync_pagetable(p->k_pagetable);
   if(p->pagetable)
     proc_freepagetable(p->pagetable, p->sz);
   p->pagetable = 0;
@@ -155,6 +200,10 @@ freeproc(struct proc *p)
   p->killed = 0;
   p->xstate = 0;
   p->state = UNUSED;
+  // 释放私有内核页表
+  if(p->k_pagetable)
+    freekpgtbl(p->k_pagetable);
+  p->k_pagetable = 0;
 }
 
 // Create a user page table for a given process,
@@ -226,6 +275,9 @@ userinit(void)
   uvminit(p->pagetable, initcode, sizeof(initcode));
   p->sz = PGSIZE;
 
+  // 把进程用户页表映射到它自己的内核页表
+  sync_pagetable(p);
+
   // prepare for the very first "return" from kernel to user.
   p->trapframe->epc = 0;      // user program counter
   p->trapframe->sp = PGSIZE;  // user stack pointer
@@ -255,6 +307,9 @@ growproc(int n)
     sz = uvmdealloc(p->pagetable, sz, sz + n);
   }
   p->sz = sz;
+
+  // 扩容可能新增 L1 项, 必须重新同步内核页表
+  sync_pagetable(p);
   return 0;
 }
 
@@ -284,6 +339,9 @@ fork(void)
     return -1;
   }
   np->sz = p->sz;
+
+  // 把子进程的用户页表映射到它自己的内核页表
+  sync_pagetable(np);
 
   np->parent = p;
 
@@ -509,12 +567,20 @@ scheduler(void)
         nproc++;
       }
       if(p->state == RUNNABLE) {
+        // 切到该进程私有的内核页表
+        w_satp(MAKE_SATP(p->k_pagetable));
+        sfence_vma();
+
         // Switch to chosen process.  It is the process's job
         // to release its lock and then reacquire it
         // before jumping back to us.
         p->state = RUNNING;
         c->proc = p;
         swtch(&c->context, &p->context);
+
+        // 调度器自己运行时切回全局内核页表
+        w_satp(MAKE_SATP(kernel_pagetable));
+        sfence_vma();
 
         // Process is done running for now.
         // It should have changed its p->state before coming back.
@@ -731,4 +797,24 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+
+// �ѽ����û�ҳ���ĵ͵�ַ��ͬ�������Լ����ں�ҳ����
+void
+sync_pagetable(struct proc *p)
+{
+  pte_t *kl1 = (pte_t *)PTE2PA(p->k_pagetable[0]);
+
+  if((p->pagetable[0] & PTE_V) == 0){
+    // �û��ռ仹�ǿյ�, ���ں�ҳ������һ���������
+    for(int i = 0; i < (PLIC >> 21); i++)
+      kl1[i] = 0;
+  } else {
+    pte_t *ul1 = (pte_t *)PTE2PA(p->pagetable[0]);
+    for(int i = 0; i < (PLIC >> 21); i++)
+      kl1[i] = ul1[i];
+  }
+
+  // ��������ں�ҳ���˿����� CPU ʹ��, ����ˢ�� TLB
+  sfence_vma();
 }
