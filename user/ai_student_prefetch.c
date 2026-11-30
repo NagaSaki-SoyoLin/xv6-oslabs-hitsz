@@ -225,7 +225,7 @@ ai_student_prefetch_end(struct ai_session *session)
   // 回收学徒，防止僵尸。wait 阻塞到学徒退出为止；此后才轮到
   // 适配层调用 kv_end 去 unlink 文件——学徒的 fd 已随 exit 关闭。
   if(pf_pid > 0) {
-    wait(0);
+    wait(0, 0);
     pf_pid = -1;
   }
   pf_pending = -1;

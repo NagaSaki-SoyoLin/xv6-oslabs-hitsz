@@ -114,6 +114,71 @@ printf(char *fmt, ...)
     release(&pr.lock);
 }
 
+// 带颜色的 INFO 输出, 供 exit_info 宏使用.
+void
+info_with_color(char *fmt, ...)
+{
+  va_list ap;
+  int i, c, locking;
+  char *s;
+  static const char *color = "\033[0;36m";
+  static const char *info = "[INFO] ";
+  static const char *rst_str = "\033[0m";
+
+  locking = pr.locking;
+  if(locking)
+    acquire(&pr.lock);
+
+  if (fmt == 0)
+    panic("null fmt");
+
+  for(i = 0; color[i] != 0; i++)
+    consputc(color[i]);
+  for(i = 0; info[i] != 0; i++)
+    consputc(info[i]);
+
+  va_start(ap, fmt);
+  for(i = 0; (c = fmt[i] & 0xff) != 0; i++){
+    if(c != '%'){
+      consputc(c);
+      continue;
+    }
+    c = fmt[++i] & 0xff;
+    if(c == 0)
+      break;
+    switch(c){
+    case 'd':
+      printint(va_arg(ap, int), 10, 1);
+      break;
+    case 'x':
+      printint(va_arg(ap, int), 16, 1);
+      break;
+    case 'p':
+      printptr(va_arg(ap, uint64));
+      break;
+    case 's':
+      if((s = va_arg(ap, char*)) == 0)
+        s = "(null)";
+      for(; *s; s++)
+        consputc(*s);
+      break;
+    case '%':
+      consputc('%');
+      break;
+    default:
+      consputc('%');
+      consputc(c);
+      break;
+    }
+  }
+
+  for(i = 0; rst_str[i] != 0; i++)
+    consputc(rst_str[i]);
+
+  if(locking)
+    release(&pr.lock);
+}
+
 void
 panic(char *s)
 {

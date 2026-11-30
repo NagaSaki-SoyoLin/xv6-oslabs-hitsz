@@ -204,6 +204,10 @@ UPROGS=\
 	$U/_sleep\
 	$U/_pingpong\
 	$U/_find\
+	$U/_waittest\
+	$U/_exittest\
+	$U/_yieldtest\
+	$U/_seccomptest\
 
 
 

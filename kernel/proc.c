@@ -127,6 +127,11 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  p->seccomp_mask = ~0UL; // 默认允许所有系统调用
+  p->auditlog_pos = 0;    // 审计日志从头开始写入
+  p->maxchcnt = 0;        // 0 表示不限制子进程数量
+  p->child_count = 0;     // 子进程计数清零
+
   return p;
 }
 
@@ -262,6 +267,11 @@ fork(void)
   struct proc *np;
   struct proc *p = myproc();
 
+  // 子进程数量超过限制时 fork 失败, maxchcnt==0 表示不限制
+  if(p->maxchcnt > 0 && p->child_count >= p->maxchcnt){
+    return -1;
+  }
+
   // Allocate process.
   if((np = allocproc()) == 0){
     return -1;
@@ -295,7 +305,14 @@ fork(void)
 
   np->state = RUNNABLE;
 
+  // 子进程继承父进程的相关属性
+  np->seccomp_mask = p->seccomp_mask; // 继承系统调用白名单
+  np->maxchcnt = p->maxchcnt;         // 继承子进程数量限制
+  np->child_count = 0;                // 子进程计数清零
+
   release(&np->lock);
+
+  p->child_count++;  // 父进程子进程计数加一
 
   return pid;
 }
@@ -376,6 +393,26 @@ exit(int status)
 
   acquire(&p->lock);
 
+  struct proc *pp; // 临时变量, 用于遍历子进程
+  static const char *state_name[] = {"unused", "sleep", "runble", "run", "zombie"};
+
+  // 打印父进程的信息
+  pp = original_parent;
+  exit_info("proc %d exit, parent pid %d, name %s, state %s\n",
+            p->pid, pp->pid, pp->name, state_name[pp->state]);
+
+  // 打印子进程信息
+  int child_num = 0;
+  for(pp = proc; pp < &proc[NPROC]; pp++){
+    if(pp->parent == p){
+      acquire(&pp->lock);
+      exit_info("proc %d exit, child %d, pid %d, name %s, state %s\n",
+                p->pid, child_num, pp->pid, pp->name, state_name[pp->state]);
+      release(&pp->lock);
+      child_num++;
+    }
+  }
+
   // Give any children to init.
   reparent(p);
 
@@ -395,7 +432,7 @@ exit(int status)
 // Wait for a child process to exit and return its pid.
 // Return -1 if this process has no children.
 int
-wait(uint64 addr)
+wait(uint64 addr, int flags)
 {
   struct proc *np;
   int havekids, pid;
@@ -429,6 +466,7 @@ wait(uint64 addr)
           freeproc(np);
           release(&np->lock);
           release(&p->lock);
+          p->child_count--;  // 回收一个子进程, 子进程计数减一
           return pid;
         }
         release(&np->lock);
@@ -436,7 +474,7 @@ wait(uint64 addr)
     }
 
     // No point waiting if we don't have any children.
-    if(!havekids || p->killed){
+    if(!havekids || p->killed || flags == 1){  // flags==1 表示非阻塞
       release(&p->lock);
       return -1;
     }

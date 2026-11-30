@@ -181,7 +181,7 @@ copyinstr2(char *s)
   }
 
   int st = 0;
-  wait(&st);
+  wait(&st, 0);
   if(st != 747){
     printf("exec(echo, BIG) succeeded, should have failed\n");
     exit(1);
@@ -408,7 +408,7 @@ truncate3(char *s)
     close(fd);
   }
 
-  wait(&xstatus);
+  wait(&xstatus, 0);
   unlink("truncfile");
   exit(xstatus);
 }
@@ -462,7 +462,7 @@ exitiputtest(char *s)
     }
     exit(0);
   }
-  wait(&xstatus);
+  wait(&xstatus, 0);
   exit(xstatus);
 }
 
@@ -504,7 +504,7 @@ openiputtest(char *s)
     printf("%s: unlink failed\n", s);
     exit(1);
   }
-  wait(&xstatus);
+  wait(&xstatus, 0);
   exit(xstatus);
 }
 
@@ -699,7 +699,7 @@ exectest(char *s)
     }
     // won't get to here
   }
-  if (wait(&xstatus) != pid) {
+  if (wait(&xstatus, 0) != pid) {
     printf("%s: wait failed!\n", s);
   }
   if(xstatus != 0)
@@ -771,7 +771,7 @@ pipe1(char *s)
       exit(1);
     }
     close(fds[0]);
-    wait(&xstatus);
+    wait(&xstatus, 0);
     exit(xstatus);
   } else {
     printf("%s: fork() failed\n", s);
@@ -830,9 +830,9 @@ preempt(char *s)
   kill(pid2);
   kill(pid3);
   printf("wait... ");
-  wait(0);
-  wait(0);
-  wait(0);
+  wait(0, 0);
+  wait(0, 0);
+  wait(0, 0);
 }
 
 // try to find any races between exit and wait
@@ -849,7 +849,7 @@ exitwait(char *s)
     }
     if(pid){
       int xstate;
-      if(wait(&xstate) != pid){
+      if(wait(&xstate, 0) != pid){
         printf("%s: wait wrong pid\n", s);
         exit(1);
       }
@@ -877,7 +877,7 @@ reparent(char *s)
       exit(1);
     }
     if(pid){
-      if(wait(0) != pid){
+      if(wait(0, 0) != pid){
         printf("%s: wait wrong pid\n", s);
         exit(1);
       }
@@ -914,8 +914,8 @@ twochildren(char *s)
       if(pid2 == 0){
         exit(0);
       } else {
-        wait(0);
-        wait(0);
+        wait(0, 0);
+        wait(0, 0);
       }
     }
   }
@@ -942,7 +942,7 @@ forkfork(char *s)
         if(pid1 == 0){
           exit(0);
         }
-        wait(0);
+        wait(0, 0);
       }
       exit(0);
     }
@@ -950,7 +950,7 @@ forkfork(char *s)
 
   int xstatus;
   for(int i = 0; i < N; i++){
-    wait(&xstatus);
+    wait(&xstatus, 0);
     if(xstatus != 0) {
       printf("%s: fork in child failed", s);
       exit(1);
@@ -984,7 +984,7 @@ forkforkfork(char *s)
 
   sleep(20); // two seconds
   close(open("stopforking", O_CREATE|O_RDWR));
-  wait(0);
+  wait(0, 0);
   sleep(10); // one second
 }
 
@@ -1007,7 +1007,7 @@ reparent2(char *s)
       fork();
       exit(0);
     }
-    wait(0);
+    wait(0, 0);
   }
 
   exit(0);
@@ -1040,7 +1040,7 @@ mem(char *s)
     exit(0);
   } else {
     int xstatus;
-    wait(&xstatus);
+    wait(&xstatus, 0);
     if(xstatus == -1){
       // probably page fault, so might be lazy lab,
       // so OK.
@@ -1079,7 +1079,7 @@ sharedfd(char *s)
     exit(0);
   } else {
     int xstatus;
-    wait(&xstatus);
+    wait(&xstatus, 0);
     if(xstatus != 0)
       exit(xstatus);
   }
@@ -1149,7 +1149,7 @@ fourfiles(char *s)
 
   int xstatus;
   for(pi = 0; pi < NCHILD; pi++){
-    wait(&xstatus);
+    wait(&xstatus, 0);
     if(xstatus != 0)
       exit(xstatus);
   }
@@ -1216,7 +1216,7 @@ createdelete(char *s)
 
   int xstatus;
   for(pi = 0; pi < NCHILD; pi++){
-    wait(&xstatus);
+    wait(&xstatus, 0);
     if(xstatus != 0)
       exit(1);
   }
@@ -1387,7 +1387,7 @@ concreate(char *s)
       exit(0);
     } else {
       int xstatus;
-      wait(&xstatus);
+      wait(&xstatus, 0);
       if(xstatus != 0)
         exit(1);
     }
@@ -1446,7 +1446,7 @@ concreate(char *s)
     if(pid == 0)
       exit(0);
     else
-      wait(0);
+      wait(0, 0);
   }
 }
 
@@ -1477,7 +1477,7 @@ linkunlink(char *s)
   }
 
   if(pid)
-    wait(0);
+    wait(0, 0);
   else
     exit(0);
 }
@@ -1775,7 +1775,7 @@ manywrites(char *s)
 
   for(int ci = 0; ci < nchildren; ci++){
     int st = 0;
-    wait(&st);
+    wait(&st, 0);
     if(st != 0)
       exit(st);
   }
@@ -2038,13 +2038,13 @@ forktest(char *s)
   }
 
   for(; n > 0; n--){
-    if(wait(0) < 0){
+    if(wait(0, 0) < 0){
       printf("%s: wait stopped early\n", s);
       exit(1);
     }
   }
 
-  if(wait(0) != -1){
+  if(wait(0, 0) != -1){
     printf("%s: wait got too many\n", s);
     exit(1);
   }
@@ -2080,7 +2080,7 @@ sbrkbasic(char *s)
     exit(1);
   }
 
-  wait(&xstatus);
+  wait(&xstatus, 0);
   if(xstatus == 1){
     printf("%s: too much memory allocated!\n", s);
     exit(1);
@@ -2110,7 +2110,7 @@ sbrkbasic(char *s)
   }
   if(pid == 0)
     exit(0);
-  wait(&xstatus);
+  wait(&xstatus, 0);
   exit(xstatus);
 }
 
@@ -2192,7 +2192,7 @@ kernmem(char *s)
       exit(1);
     }
     int xstatus;
-    wait(&xstatus);
+    wait(&xstatus, 0);
     if(xstatus != -1)  // did kernel kill child?
       exit(1);
   }
@@ -2234,7 +2234,7 @@ sbrkfail(char *s)
     if(pids[i] == -1)
       continue;
     kill(pids[i]);
-    wait(0);
+    wait(0, 0);
   }
   if(c == (char*)0xffffffffffffffffL){
     printf("%s: failed sbrk leaked memory\n", s);
@@ -2262,7 +2262,7 @@ sbrkfail(char *s)
     printf("%s: allocate a lot of memory succeeded %d\n", s, n);
     exit(1);
   }
-  wait(&xstatus);
+  wait(&xstatus, 0);
   if(xstatus != -1 && xstatus != 2)
     exit(1);
 }
@@ -2352,7 +2352,7 @@ bigargtest(char *s)
     exit(1);
   }
   
-  wait(&xstatus);
+  wait(&xstatus, 0);
   if(xstatus != 0)
     exit(xstatus);
   fd = open("bigarg-ok", 0);
@@ -2455,7 +2455,7 @@ stacktest(char *s)
     printf("%s: fork failed\n", s);
     exit(1);
   }
-  wait(&xstatus);
+  wait(&xstatus, 0);
   if(xstatus == -1)  // kernel killed child?
     exit(0);
   else
@@ -2497,7 +2497,7 @@ sbrkbugs(char *s)
     // user page fault here.
     exit(0);
   }
-  wait(0);
+  wait(0, 0);
 
   pid = fork();
   if(pid < 0){
@@ -2512,7 +2512,7 @@ sbrkbugs(char *s)
     sbrk(-(sz - 3500));
     exit(0);
   }
-  wait(0);
+  wait(0, 0);
 
   pid = fork();
   if(pid < 0){
@@ -2530,7 +2530,7 @@ sbrkbugs(char *s)
 
     exit(0);
   }
-  wait(0);
+  wait(0, 0);
 
   exit(0);
 }
@@ -2617,7 +2617,7 @@ execout(char *s)
       exec("echo", args);
       exit(0);
     } else {
-      wait((int*)0);
+      wait((int*)0, 0);
     }
   }
 
@@ -2685,7 +2685,7 @@ countfree()
   }
 
   close(fds[0]);
-  wait((int*)0);
+  wait((int*)0, 0);
   
   return n;
 }
@@ -2706,7 +2706,7 @@ run(void f(char *), char *s) {
     f(s);
     exit(0);
   } else {
-    wait(&xstatus);
+    wait(&xstatus, 0);
     if(xstatus != 0) 
       printf("FAILED\n");
     else

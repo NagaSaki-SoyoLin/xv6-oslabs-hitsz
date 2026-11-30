@@ -20,3 +20,9 @@
 #define SYS_link   19
 #define SYS_mkdir  20
 #define SYS_close  21
+
+// 学生实现的系统调用
+#define SYS_rename         22
+#define SYS_seccomp_ctl    23
+#define SYS_seccomp_getlog 24
+#define SYS_yield          25

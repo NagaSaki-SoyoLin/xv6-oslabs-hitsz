@@ -104,6 +104,10 @@ extern uint64 sys_unlink(void);
 extern uint64 sys_wait(void);
 extern uint64 sys_write(void);
 extern uint64 sys_uptime(void);
+extern uint64 sys_rename(void);           // 修改进程名
+extern uint64 sys_yield(void);            // yield 系统调用
+extern uint64 sys_seccomp_ctl(void);      // seccomp_ctl 系统调用
+extern uint64 sys_seccomp_getlog(void);   // seccomp_getlog 系统调用
 
 static uint64 (*syscalls[])(void) = {
 [SYS_fork]    sys_fork,
@@ -127,6 +131,10 @@ static uint64 (*syscalls[])(void) = {
 [SYS_link]    sys_link,
 [SYS_mkdir]   sys_mkdir,
 [SYS_close]   sys_close,
+[SYS_rename]  sys_rename,
+[SYS_yield]   sys_yield,
+[SYS_seccomp_ctl]    sys_seccomp_ctl,
+[SYS_seccomp_getlog] sys_seccomp_getlog,
 };
 
 void
@@ -137,6 +145,15 @@ syscall(void)
 
   num = p->trapframe->a7;
   if(num > 0 && num < NELEM(syscalls) && syscalls[num]) {
+    // 白名单机制: 不在白名单中的系统调用被记录到审计日志并返回 -1
+    // seccomp_ctl 和 seccomp_getlog 始终可用, 否则进程无法恢复或查询日志
+    if(num != SYS_seccomp_ctl && num != SYS_seccomp_getlog &&
+       (p->seccomp_mask >> num & 1) == 0) {
+      if(p->auditlog_pos < 32)  // 缓冲区满后丢弃新条目, 防止越界写
+        p->auditlog[p->auditlog_pos++] = num;
+      p->trapframe->a0 = -1;
+      return;
+    }
     p->trapframe->a0 = syscalls[num]();
   } else {
     printf("%d %s: unknown sys call %d\n",

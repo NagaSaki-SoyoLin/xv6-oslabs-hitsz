@@ -129,7 +129,7 @@ test0()
   }
 
   for(int i = 0; i < NCHILD; i++){
-    wait(0);
+    wait(0, 0);
   }
   printf("test0 results:\n");
   n = ntas(1);
@@ -188,7 +188,7 @@ void test1()
   }
 
   for(int i = 0; i < NCHILD; i++){
-    wait(0);
+    wait(0, 0);
   }
   printf("test1 OK\n");
 }

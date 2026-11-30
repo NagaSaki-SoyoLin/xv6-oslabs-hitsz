@@ -64,7 +64,7 @@ void test1(void)
   }
 
   for(int i = 0; i < NCHILD; i++){
-    wait(0);
+    wait(0, 0);
   }
   printf("test1 results:\n");
   n = ntas(1);

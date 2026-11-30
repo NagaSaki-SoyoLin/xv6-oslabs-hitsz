@@ -33,7 +33,7 @@ int main(int argc, char *argv[]) {
 
     write(pfc[1], "ping", 5);
     close(pfc[1]);  // 关闭父进程到子进程的写端
-    wait(0);        // 等待子进程结束
+    wait(0, 0);        // 等待子进程结束
 
     char buf[5];  // 缓冲区
     read(pcf[0], buf, 5);

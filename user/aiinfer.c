@@ -510,7 +510,7 @@ run_path(struct ai_path *path, int workers, int requests,
   close(start_pipe[1]);
 
   for(worker = 0; worker < workers; worker++)
-    wait(0);
+    wait(0, 0);
   run->elapsed_ticks = uptime() - run->elapsed_ticks;
   if(run->elapsed_ticks <= 0)
     fail("运行时间为零");
